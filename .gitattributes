@@ -1,0 +1,3 @@
+*.golden -text
+*.text -text
+*.sh text eol=lf
