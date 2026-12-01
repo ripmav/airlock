@@ -1,0 +1,5 @@
+# al egress proxy: scratch plus the (static) al binary that built this image.
+FROM scratch
+COPY al /al
+USER 65534:65534
+ENTRYPOINT ["/al", "proxy"]

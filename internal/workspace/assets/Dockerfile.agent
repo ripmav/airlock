@@ -1,0 +1,41 @@
+# al agent base image. Built locally by `al build` (or on first `al run`) with the host user's
+# UID, GID and home path, so files in the mounted working directory belong to the host user and
+# absolute paths from the host's ~/.claude (e.g. plugin install paths) resolve inside the container.
+# Debian instead of Alpine on purpose: glibc compatibility for toolchains and prebuilt binaries (D11).
+# Pinned by dated tag and index digest (multi-arch). To update: pick the newest trixie-YYYYMMDD-slim
+# tag and its digest from `docker buildx imagetools inspect debian:trixie-YYYYMMDD-slim`.
+FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+ARG AIRLOCK_UID
+ARG AIRLOCK_GID
+ARG AIRLOCK_HOME
+
+# nodejs: many Claude Code plugin hooks are `node script.mjs`.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bash ca-certificates curl git less nodejs procps ripgrep \
+ && rm -rf /var/lib/apt/lists/*
+
+# Claude Code via the official native installer: latest version at build time; `al build` refreshes it.
+RUN curl -fsSL https://claude.ai/install.sh | bash \
+ && install -m 0755 "$(readlink -f /root/.local/bin/claude)" /usr/local/bin/claude \
+ && rm -rf /root/.local /root/.claude /root/.claude.json
+
+# The home directory is owned by the user, so the per-project volume mounted there inherits it.
+RUN (getent group "$AIRLOCK_GID" >/dev/null || groupadd -g "$AIRLOCK_GID" airlock) \
+ && useradd -u "$AIRLOCK_UID" -g "$AIRLOCK_GID" -d "$AIRLOCK_HOME" -M -s /bin/bash airlock \
+ && mkdir -p "$AIRLOCK_HOME/.claude" "$AIRLOCK_HOME/.local/bin" \
+ && chown -R "$AIRLOCK_UID:$AIRLOCK_GID" "$AIRLOCK_HOME"
+
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/airlock-entrypoint
+
+ENV HOME=$AIRLOCK_HOME \
+    PATH=$AIRLOCK_HOME/.local/bin:$AIRLOCK_HOME/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    NPM_CONFIG_PREFIX=$AIRLOCK_HOME/.local \
+    DISABLE_AUTOUPDATER=1 \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+    AIRLOCK_USER=$AIRLOCK_UID:$AIRLOCK_GID
+
+USER $AIRLOCK_UID:$AIRLOCK_GID
+WORKDIR $AIRLOCK_HOME
+ENTRYPOINT ["/usr/local/bin/airlock-entrypoint"]
+CMD ["claude"]
