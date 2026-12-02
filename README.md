@@ -127,11 +127,13 @@ Standardmäßig erlaubt:
 
 ```text
 api.anthropic.com
-go.dev, dl.google.com, proxy.golang.org, sum.golang.org
+go.dev, dl.google.com, proxy.golang.org, sum.golang.org, storage.googleapis.com, vuln.go.dev
 registry.npmjs.org
 pypi.org, files.pythonhosted.org
 github.com, *.github.com, *.githubusercontent.com
 ```
+
+`storage.googleapis.com` braucht `go`, weil proxy.golang.org große Modul-Zips dorthin umleitet.
 
 Der Proxy lässt nur HTTPS (`CONNECT` auf Port 443) durch und bricht TLS nicht auf.
 
@@ -195,7 +197,8 @@ oder geändertes Dockerfile erst nach deiner Bestätigung im Terminal.
 ## Restrisiken
 
 - Jede erlaubte Domain, die Uploads annimmt, bleibt ein möglicher Kanal für Datenabfluss, etwa
-  GitHub mit einem per Prompt-Injection eingeschleusten fremden Token.
+  GitHub mit einem per Prompt-Injection eingeschleusten fremden Token, oder `storage.googleapis.com`
+  (jeder GCS-Bucket ist erreichbar, nicht nur der des Go-Proxys).
 - Kein Schutz vor Kernel- oder Runtime-Exploits (kein gVisor/Kata).
 - Andere Dateien in `.airlock/` (Quellen für `COPY`) sind nicht Teil der Bestätigung, nur das
   Dockerfile selbst.
