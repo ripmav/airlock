@@ -1,3 +1,4 @@
 *.golden -text
 *.text -text
 *.sh text eol=lf
+internal/workspace/assets/airlock-install text eol=lf

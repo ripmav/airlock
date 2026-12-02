@@ -103,13 +103,31 @@ Härtung: keine Capabilities, `no-new-privileges`, Speicher- und Prozess-Limits,
 UID (Podman: `--userns keep-id`), kein Docker-Socket. Das Root-Dateisystem ist beschreibbar, aber
 ohne root lassen sich nur User-Space-Tools installieren (`go install`, `npm -g`, `~/.local/bin`).
 
+### Fehlende Tools
+
+Diese Tools installiert der Container beim ersten Aufruf selbst, in das Home-Volume des Projekts
+(bleibt also über Neustarts erhalten):
+
+| Tool                     | Quelle                                                          | Ziel             |
+| ------------------------ | --------------------------------------------------------------- | ---------------- |
+| `go`, `gofmt`            | neueste Version von go.dev, sha256 geprüft                      | `~/.local/go`    |
+| `golangci-lint`          | offizielles Install-Skript (prüft die Release-Checksumme)       | `~/.local/bin`   |
+| `govulncheck`            | `go install golang.org/x/vuln/cmd/govulncheck@latest`           | `~/go/bin`       |
+| `uv`, `uvx`              | neuestes GitHub-Release, sha256 geprüft                         | `~/.local/bin`   |
+| `python`, `python3`      | `uv python install --default`                                   | `~/.local/bin`   |
+
+Das erledigen Shims in `/usr/local/lib/airlock/shims` (Skript `airlock-install`), die als Letztes
+im `PATH` stehen: Ist das echte Tool installiert, kommt es vorher und der Shim läuft nie wieder.
+Für ein Update löschst du das Tool (z. B. `rm -r ~/.local/go ~/.local/bin/go ~/.local/bin/gofmt`).
+Andere Tools (etwa `npm`) brauchen weiter ein Projekt-Dockerfile.
+
 ## Netzwerk
 
 Standardmäßig erlaubt:
 
 ```text
 api.anthropic.com
-go.dev, proxy.golang.org, sum.golang.org
+go.dev, dl.google.com, proxy.golang.org, sum.golang.org
 registry.npmjs.org
 pypi.org, files.pythonhosted.org
 github.com, *.github.com, *.githubusercontent.com

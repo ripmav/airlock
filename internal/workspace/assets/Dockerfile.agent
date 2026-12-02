@@ -28,8 +28,15 @@ RUN (getent group "$AIRLOCK_GID" >/dev/null || groupadd -g "$AIRLOCK_GID" airloc
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/airlock-entrypoint
 
+# Missing tools install themselves on first use into the home volume (airlock-install). The shims
+# come last in PATH, so a real install in ~/.local/bin or ~/go/bin takes over from then on.
+COPY --chmod=0755 airlock-install /usr/local/lib/airlock/airlock-install
+RUN mkdir /usr/local/lib/airlock/shims \
+ && for t in go gofmt golangci-lint govulncheck uv uvx python python3; do \
+      ln -s ../airlock-install "/usr/local/lib/airlock/shims/$t"; done
+
 ENV HOME=$AIRLOCK_HOME \
-    PATH=$AIRLOCK_HOME/.local/bin:$AIRLOCK_HOME/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PATH=$AIRLOCK_HOME/.local/bin:$AIRLOCK_HOME/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/lib/airlock/shims \
     NPM_CONFIG_PREFIX=$AIRLOCK_HOME/.local \
     DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
