@@ -15,6 +15,7 @@ Die Entscheidungen dahinter stehen in [docs/spec.md](docs/spec.md) und [docs/adr
 - Linux
 - Docker oder Podman (rootless)
 - Go 1.27.4 oder neuer zum Bauen
+- [`pass`](https://www.passwordstore.org/) für den Login-Token (empfohlen; eine Token-Datei per `token_file` nur als Notlösung, siehe [Installation](#installation))
 
 ## Installation
 
@@ -25,11 +26,22 @@ CGO_ENABLED=0 go build -trimpath -o ~/.local/bin/al ./cmd/al
 ```
 
 Einmalig das Login-Token anlegen. `claude setup-token` erzeugt ein langlebiges Token, das der
-Container nutzt, ohne deinen Host-Login anzufassen:
+Container nutzt, ohne deinen Host-Login anzufassen. Unter Linux liest `al` es aus
+[`pass`](https://www.passwordstore.org/), Eintrag `airlock/claude-token` (erste Zeile):
+
+```bash
+claude setup-token                  # Token aus der Ausgabe kopieren
+pass insert airlock/claude-token    # Token einfügen
+```
+
+Empfohlen ist ein Passwort-Manager wie `pass`: Der Token liegt dort verschlüsselt (GPG) und ist
+erst nach dem Entsperren lesbar. Eine Token-Datei liegt dagegen im Klartext auf der Platte, jedes
+Programm unter deinem Benutzer kann sie lesen, und sie landet leicht in Backups. Vermeide sie
+deshalb, wo es geht. Falls es nicht anders geht, setze unter Linux `token_file` in der config.json
+(siehe [Konfiguration](#konfiguration)):
 
 ```bash
 mkdir -p ~/.config/airlock
-claude setup-token            # Token aus der Ausgabe kopieren
 $EDITOR ~/.config/airlock/token   # Token einfügen
 chmod 600 ~/.config/airlock/token
 ```
@@ -51,6 +63,9 @@ neueste Claude-Code-Version.
 | `al rm`                      | Langlebigen Container, Proxy und Netz entfernen (das Home-Volume bleibt)                |
 | `al build`                   | Images neu bauen                                                                        |
 
+Claude startet im Planungsmodus (`--permission-mode plan`). `al run -- --permission-mode default`
+startet eine Session ohne ihn, `permission_mode` in der config.json ändert den Default.
+
 Verhalten beim langlebigen Container:
 
 - Existiert einer und du startest `al run` ohne `--keep`, fragt `al`, ob er genutzt werden soll.
@@ -67,7 +82,8 @@ Nach jeder Session zeigt `al`, welche Domains der Proxy blockiert hat, mit passe
 | Pfad im Container                                                                                            | Quelle                          | Modus      |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------- | ---------- |
 | aktuelles Working Dir (gleicher Pfad)                                                                        | Host                            | read-write |
-| `~/.claude/settings.json`, `CLAUDE.md`, `AGENTS.md`, `rules/`, `skills/`, `agents/`, `commands/`, `plugins/` | Host (falls vorhanden)          | read-only  |
+| `CLAUDE.md`, `AGENTS.md`, `rules/`, `skills/`, `agents/`, `commands/`, `plugins/` aus `~/.claude`            | Host (falls vorhanden)          | read-only  |
+| `~/.claude/settings.json`                                                                                    | Kopie pro Container (s. u.)     | read-write |
 | `~/.gitconfig`                                                                                               | Host (falls vorhanden)          | read-only  |
 | `--mount`-Ordner (gleicher Pfad)                                                                             | Host                            | ro / rw    |
 | restliches `~` inkl. `~/.claude`-Sessions                                                                    | Volume `airlock-home-<projekt>` | read-write |
@@ -76,6 +92,12 @@ Der Home-Pfad im Container ist derselbe wie auf dem Host, damit absolute Pfade a
 stimmen. Sessions, History und Memory überleben im Projekt-Volume, `claude --resume` funktioniert
 also über Neustarts hinweg. Der Container sieht keine Push-Credentials: Er kann committen, gepusht
 wird vom Host.
+
+`~/.claude/settings.json` bekommt jeder Container als eigene, schreibbare Kopie (unter
+`~/.local/state/airlock/<container>.settings.json`). Temporäre Änderungen wie `/effort` oder `/model`
+landen dort, nie auf dem Host, und die Kopie wird mit dem Container gelöscht: beim Wegwerf-Container
+am Session-Ende, beim langlebigen mit `al rm`. Ist auf dem Host keine `settings.json` vorhanden,
+startet die Kopie als `{}`.
 
 Härtung: keine Capabilities, `no-new-privileges`, Speicher- und Prozess-Limits, läuft mit deiner
 UID (Podman: `--userns keep-id`), kein Docker-Socket. Das Root-Dateisystem ist beschreibbar, aber
@@ -87,7 +109,7 @@ Standardmäßig erlaubt:
 
 ```text
 api.anthropic.com
-proxy.golang.org, sum.golang.org
+go.dev, proxy.golang.org, sum.golang.org
 registry.npmjs.org
 pypi.org, files.pythonhosted.org
 github.com, *.github.com, *.githubusercontent.com
@@ -106,18 +128,21 @@ Optional, unter `~/.config/airlock/config.json` (oder `$XDG_CONFIG_HOME/airlock/
   "settings": { "disableAllHooks": true },
   "memory": "8g",
   "pids": 4096,
-  "token_file": "/home/me/.config/airlock/token"
+  "token_pass": "airlock/claude-token",
+  "permission_mode": "plan"
 }
 ```
 
-| Feld         | Bedeutung                                                                      | Default                   |
-| ------------ | ------------------------------------------------------------------------------ | ------------------------- |
-| `runtime`    | `docker` oder `podman`                                                         | docker, sonst podman      |
-| `allow`      | zusätzliche Domains für alle Projekte                                          | keine                     |
-| `settings`   | Claude-Code-Settings, die im Container zusätzlich gelten (`claude --settings`) | keine                     |
-| `memory`     | Speicherlimit des Agent-Containers                                             | `8g`                      |
-| `pids`       | Prozess-/Thread-Limit des Agent-Containers                                     | `4096`                    |
-| `token_file` | Datei mit dem Token aus `claude setup-token` (Modus 0600)                      | `~/.config/airlock/token` |
+| Feld              | Bedeutung                                                                       | Default                                    |
+| ----------------- | ------------------------------------------------------------------------------- | ------------------------------------------ |
+| `runtime`         | `docker` oder `podman`                                                          | docker, sonst podman                       |
+| `allow`           | zusätzliche Domains für alle Projekte                                           | keine                                      |
+| `settings`        | Claude-Code-Settings, die im Container zusätzlich gelten (`claude --settings`)  | keine                                      |
+| `memory`          | Speicherlimit des Agent-Containers                                              | `8g`                                       |
+| `pids`            | Prozess-/Thread-Limit des Agent-Containers                                      | `4096`                                     |
+| `token_pass`      | `pass`-Eintrag mit dem Token aus `claude setup-token` (erste Zeile)             | Linux: `airlock/claude-token`              |
+| `token_file`      | Datei mit dem Token (Modus 0600), nicht empfohlen; schließt `token_pass` aus    | außerhalb Linux: `~/.config/airlock/token` |
+| `permission_mode` | Start-Modus von Claude, z. B. `default`; `bypassPermissions` ist verboten       | `plan`                                     |
 
 Es gibt bewusst keine Config-Datei im Projekt: Ein fremdes Repo soll sich weder Mounts noch
 Domains wünschen können.
@@ -183,5 +208,5 @@ go test -tags integration ./cmd/al/              # gegen echtes Docker, braucht 
 | `internal/cli`       | ein `*Cmd` mit `Run` pro Datei (`run.go`, `ls.go`, …), Terminal-Prompts |
 | `internal/proxy`     | Allowlist, `CONNECT`-Proxy, Deny-Log                                    |
 | `internal/mounts`    | Parsen und Validieren von Host-Pfaden                                   |
-| `internal/config`    | `config.json` und Token-Datei                                           |
+| `internal/config`    | `config.json`, Token aus `pass` oder Datei                              |
 | `internal/workspace` | Images, Container, Netze, Lifecycle, Drift, Prompts                     |

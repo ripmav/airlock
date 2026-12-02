@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -31,9 +32,10 @@ const (
 	proxyPort     = "3128"
 )
 
-// claudeConfigItems are the parts of the host's ~/.claude mounted read-only (D6).
-// Everything else in ~/.claude (sessions, history, todos) lives in the per-project home volume.
-var claudeConfigItems = []string{"settings.json", "CLAUDE.md", "AGENTS.md", "rules", "skills", "agents", "commands", "plugins"}
+// claudeConfigItems are the parts of the host's ~/.claude mounted read-only (D6). settings.json gets a
+// writable per-container copy instead (see writeSettingsCopy). Everything else in ~/.claude (sessions,
+// history, todos) lives in the per-project home volume.
+var claudeConfigItems = []string{"CLAUDE.md", "AGENTS.md", "rules", "skills", "agents", "commands", "plugins"}
 
 // say writes a message for the user to stderr; there is nothing useful to do if that fails.
 func (w *Workspace) say(format string, args ...any) {
@@ -136,7 +138,7 @@ func sameSet(a, b []string) bool {
 // Run starts Claude Code: in a throwaway container by default, in the project's long-lived one
 // with --keep (D22, D25–D30).
 func (w *Workspace) Run(ctx context.Context, o RunOptions) error {
-	token, err := config.ReadToken(w.p.Config.TokenFile)
+	token, err := w.p.Config.Token(ctx)
 	if err != nil {
 		return err
 	}
@@ -258,6 +260,9 @@ func (w *Workspace) keepState(ctx context.Context) (*state, error) {
 func (w *Workspace) runEphemeral(ctx context.Context, o RunOptions, token, agentImage, proxyImage, logPath string) error {
 	s := w.names("-" + strings.ToLower(rand.Text()[:6]))
 	defer w.cleanup(context.WithoutCancel(ctx), s)
+	if err := w.writeSettingsCopy(s.agent); err != nil {
+		return err
+	}
 	if err := w.startProxy(ctx, s, o.Allow, false, proxyImage, logPath); err != nil {
 		return err
 	}
@@ -268,6 +273,9 @@ func (w *Workspace) runEphemeral(ctx context.Context, o RunOptions, token, agent
 func (w *Workspace) runKeep(ctx context.Context, st *state, o RunOptions, token, agentImage, proxyImage, logPath string) error {
 	s := w.names("")
 	if st == nil {
+		if err := w.writeSettingsCopy(s.agent); err != nil {
+			return err
+		}
 		if err := w.startProxy(ctx, s, o.Allow, true, proxyImage, logPath); err != nil {
 			return err
 		}
@@ -289,6 +297,12 @@ func (w *Workspace) claudeCmd(extra []string) []string {
 	cmd := []string{"claude"}
 	if len(w.p.Config.Settings) > 0 {
 		cmd = append(cmd, "--settings", string(w.p.Config.Settings))
+	}
+	userMode := slices.ContainsFunc(extra, func(a string) bool {
+		return a == "--permission-mode" || strings.HasPrefix(a, "--permission-mode=")
+	})
+	if w.p.Config.PermissionMode != "" && !userMode {
+		cmd = append(cmd, "--permission-mode", w.p.Config.PermissionMode)
 	}
 	return append(cmd, extra...)
 }
@@ -385,6 +399,7 @@ func (w *Workspace) agentArgs(s set, o RunOptions, keep bool, image string, cmd 
 	}
 	args = append(args, "-e", "NO_PROXY=localhost,127.0.0.1", "-e", "no_proxy=localhost,127.0.0.1", "-w", p.WorkDir,
 		"--mount", "type=volume,source=airlock-home-"+w.key+",target="+p.Home)
+	args = append(args, bind(w.settingsCopy(s.agent), filepath.Join(p.Home, ".claude", "settings.json"), false)...)
 	for _, item := range claudeConfigItems {
 		if src := filepath.Join(p.Home, ".claude", item); exists(src) {
 			args = append(args, bind(src, src, true)...)
@@ -413,8 +428,40 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// cleanup removes an ephemeral session's proxy and network; the agent removes itself (--rm).
+// settingsCopy is the host path of an agent container's private settings.json.
+func (w *Workspace) settingsCopy(agent string) string {
+	return filepath.Join(w.p.StateDir, agent+".settings.json")
+}
+
+// writeSettingsCopy copies the host's ~/.claude/settings.json ("{}" if missing) for one agent container.
+// Claude Code writes session changes (effort, model) there; they never reach the host and are deleted
+// together with the container (removeSettingsCopy).
+func (w *Workspace) writeSettingsCopy(agent string) error {
+	data, err := os.ReadFile(filepath.Join(w.p.Home, ".claude", "settings.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		data, err = []byte("{}"), nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading settings.json: %w", err)
+	}
+	if err := os.MkdirAll(w.p.StateDir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(w.settingsCopy(agent), data, 0o600)
+}
+
+func (w *Workspace) removeSettingsCopy(agent string) error {
+	if err := os.Remove(w.settingsCopy(agent)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// cleanup removes an ephemeral session's proxy, network and settings copy; the agent removes itself (--rm).
 func (w *Workspace) cleanup(ctx context.Context, s set) {
+	if err := w.removeSettingsCopy(s.agent); err != nil {
+		w.say("al: cleanup: %v\n", err)
+	}
 	if _, err := w.p.Runner.Output(ctx, "rm", "-f", s.proxy); err != nil {
 		w.say("al: cleanup: %v\n", err)
 	}
@@ -428,7 +475,7 @@ func (w *Workspace) removeSet(ctx context.Context, s set) error {
 		return err
 	}
 	_, err := w.p.Runner.Output(ctx, "network", "rm", s.network)
-	return err
+	return errors.Join(err, w.removeSettingsCopy(s.agent))
 }
 
 func (w *Workspace) denyLog() (string, error) {
@@ -556,6 +603,7 @@ func (w *Workspace) Remove(ctx context.Context) error {
 		if _, err := w.p.Runner.Output(ctx, "network", "rm", n); err != nil {
 			errs = append(errs, err)
 		}
+		errs = append(errs, w.removeSettingsCopy(n)) // network name == agent name
 	}
 	w.say("al: entfernt: %s (Volume airlock-home-%s bleibt erhalten)\n", strings.Join(names, ", "), w.key)
 	return errors.Join(errs...)

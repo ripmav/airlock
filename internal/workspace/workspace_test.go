@@ -90,7 +90,7 @@ func newFixture(t *testing.T, runtime string, tty bool) *fixture {
 	}
 	ws, err := New(Params{
 		Runner: f.runner, Prompter: f.prompt, Stderr: f.stderr,
-		Config:  config.Config{Memory: "8g", Pids: 4096, TokenFile: filepath.Join(home, "token"), Settings: []byte(`{"disableAllHooks":true}`)},
+		Config:  config.Config{Memory: "8g", Pids: 4096, TokenFile: filepath.Join(home, "token"), PermissionMode: "plan", Settings: []byte(`{"disableAllHooks":true}`)},
 		WorkDir: filepath.Join(home, "proj"), Home: home, StateDir: filepath.Join(root, "state"),
 		Executable: filepath.Join(home, "al"), UID: 1000, GID: 1000,
 	})
@@ -275,6 +275,28 @@ func TestStateDrifts(t *testing.T) {
 	}
 }
 
+func TestClaudeCmdPermissionMode(t *testing.T) {
+	t.Parallel()
+	ws := newFixture(t, "docker", true).ws
+	tests := []struct {
+		name  string
+		extra []string
+		want  string
+	}{
+		{name: "config default", extra: []string{"--resume"}, want: `claude --settings {"disableAllHooks":true} --permission-mode plan --resume`},
+		{name: "user flag wins", extra: []string{"--permission-mode", "default"}, want: `claude --settings {"disableAllHooks":true} --permission-mode default`},
+		{name: "user flag with equals wins", extra: []string{"--permission-mode=acceptEdits"}, want: `claude --settings {"disableAllHooks":true} --permission-mode=acceptEdits`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := strings.Join(ws.claudeCmd(tc.extra), " "); got != tc.want {
+				t.Errorf("claudeCmd(%q) = %q, want %q", tc.extra, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestProjectKey(t *testing.T) {
 	t.Parallel()
 	a, b := projectKey("/home/u/My Project!"), projectKey("/other/My Project!")
@@ -283,6 +305,42 @@ func TestProjectKey(t *testing.T) {
 	}
 	if k := projectKey("/home/u/---"); !strings.HasPrefix(k, "project-") {
 		t.Fatalf("projectKey of symbol-only name = %q", k)
+	}
+}
+
+func TestSettingsCopy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "docker", false)
+	hostSettings := filepath.Join(f.root, "home", ".claude", "settings.json")
+
+	if err := f.ws.Run(t.Context(), RunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(f.root, "state", "*.settings.json")); len(left) > 0 {
+		t.Errorf("settings copies left after ephemeral run: %v", left)
+	}
+
+	if err := f.ws.writeSettingsCopy("a"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(f.ws.settingsCopy("a")); err != nil || string(got) != "x" {
+		t.Errorf("copy = %q, %v, want host content %q", got, err, "x")
+	}
+	if err := f.ws.removeSet(t.Context(), set{agent: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f.ws.settingsCopy("a")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("copy after removeSet: %v, want not exist", err)
+	}
+
+	if err := os.Remove(hostSettings); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ws.writeSettingsCopy("b"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(f.ws.settingsCopy("b")); err != nil || string(got) != "{}" {
+		t.Errorf("copy without host settings = %q, %v, want {}", got, err)
 	}
 }
 

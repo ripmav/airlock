@@ -3,13 +3,17 @@
 package config
 
 import (
+	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"airlock/internal/proxy"
@@ -28,9 +32,16 @@ type Config struct {
 	Memory string `json:"memory,omitzero"`
 	// Pids is the container pids limit (default 4096).
 	Pids int `json:"pids,omitzero"`
-	// TokenFile holds the output of `claude setup-token` (default: token next to config.json).
+	// TokenFile holds the output of `claude setup-token` (default outside Linux: token next to config.json).
 	TokenFile string `json:"token_file,omitzero"`
+	// TokenPass is the `pass` entry holding the token (default on Linux: DefaultTokenPass).
+	TokenPass string `json:"token_pass,omitzero"`
+	// PermissionMode is passed as `claude --permission-mode` (default "plan").
+	PermissionMode string `json:"permission_mode,omitzero"`
 }
+
+// DefaultTokenPass is the pass entry used on Linux when neither token_file nor token_pass is set.
+const DefaultTokenPass = "airlock/claude-token"
 
 // Load reads path. A missing file yields the defaults.
 func Load(path string) (Config, error) {
@@ -61,10 +72,49 @@ func Load(path string) (Config, error) {
 	if c.Pids == 0 {
 		c.Pids = 4096
 	}
-	if c.TokenFile == "" {
+	if c.PermissionMode == "" {
+		c.PermissionMode = "plan"
+	}
+	if c.PermissionMode == "bypassPermissions" { // D9: no bypass
+		return c, fmt.Errorf("%s: permission_mode bypassPermissions is not allowed", path)
+	}
+	switch {
+	case c.TokenFile != "" && c.TokenPass != "":
+		return c, fmt.Errorf("%s: set either token_file or token_pass, not both", path)
+	case c.TokenFile != "" || c.TokenPass != "":
+	case runtime.GOOS == "linux":
+		c.TokenPass = DefaultTokenPass
+	default:
 		c.TokenFile = filepath.Join(filepath.Dir(path), "token")
 	}
 	return c, nil
+}
+
+// Token returns the OAuth token from pass or from the token file, whichever the config names.
+func (c Config) Token(ctx context.Context) (string, error) {
+	if c.TokenPass != "" {
+		return ReadPassToken(ctx, c.TokenPass)
+	}
+	return ReadToken(c.TokenFile)
+}
+
+// ReadPassToken returns the first line of `pass show entry`, which by pass convention is the secret.
+func ReadPassToken(ctx context.Context, entry string) (string, error) {
+	cmd := exec.CommandContext(ctx, "pass", "show", "--", entry)
+	cmd.Stdin, cmd.Stderr = os.Stdin, os.Stderr // gpg's pinentry may need the terminal
+	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		return "", errors.New("pass is not installed: install it or set token_file in config.json")
+	}
+	if err != nil {
+		return "", fmt.Errorf("pass show %s (store the token from `claude setup-token` with `pass insert %s`): %w", entry, entry, err)
+	}
+	line, _, _ := bytes.Cut(out, []byte("\n"))
+	token := strings.TrimSpace(string(line))
+	if token == "" {
+		return "", fmt.Errorf("pass entry %s is empty", entry)
+	}
+	return token, nil
 }
 
 // ReadToken reads the OAuth token and refuses files other users could read.
