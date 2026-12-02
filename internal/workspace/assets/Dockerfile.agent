@@ -11,8 +11,9 @@ ARG AIRLOCK_GID
 ARG AIRLOCK_HOME
 
 # nodejs: many Claude Code plugin hooks are `node script.mjs`.
+# gcc, libc6-dev: cgo for `go test -race` (libc6-dev is only a recommend of gcc, so name it).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bash ca-certificates curl git less nodejs procps ripgrep \
+ && apt-get install -y --no-install-recommends bash ca-certificates curl gcc git less libc6-dev nodejs procps ripgrep \
  && rm -rf /var/lib/apt/lists/*
 
 # Claude Code via the official native installer: latest version at build time; `al build` refreshes it.

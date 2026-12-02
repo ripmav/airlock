@@ -170,7 +170,7 @@ Domains wünschen können.
 ### Hooks und Plugins
 
 Plugins und Skills sind read-only eingehängt. Das Image enthält `node` (Debian-Paket `nodejs`, ohne
-`npm`), weil viele Plugin-Hooks `node script.mjs` sind. Hooks oder MCP-Server, die andere Programme
+`npm`), weil viele Plugin-Hooks `node script.mjs` sind, sowie `gcc` (für `go test -race`). Hooks oder MCP-Server, die andere Programme
 brauchen (z. B. `bun`, `python3`), schlagen im Container fehl. Abhilfe:
 
 - im Container abschalten, über `settings` in der config.json, z. B. `{"disableAllHooks": true}`
