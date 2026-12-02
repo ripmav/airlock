@@ -9,6 +9,7 @@ import (
 // DefaultAllow lists the domains the agent may reach without extra flags (decision D13 in docs/spec.md).
 var DefaultAllow = []string{
 	"api.anthropic.com",
+	"go.dev",
 	"proxy.golang.org",
 	"sum.golang.org",
 	"registry.npmjs.org",

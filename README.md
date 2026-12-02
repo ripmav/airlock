@@ -109,7 +109,7 @@ Standardmäßig erlaubt:
 
 ```text
 api.anthropic.com
-proxy.golang.org, sum.golang.org
+go.dev, proxy.golang.org, sum.golang.org
 registry.npmjs.org
 pypi.org, files.pythonhosted.org
 github.com, *.github.com, *.githubusercontent.com
