@@ -1,0 +1,88 @@
+#!/bin/bash
+# Installs a missing tool into the user's home (no root needed, D17) on first use, then runs it.
+# The image links every supported tool name to this script in /usr/local/lib/airlock/shims, which
+# is last in PATH: once the real tool sits in ~/.local/bin or ~/go/bin, it wins and this never runs.
+# Installs land in the per-project home volume, so they survive container restarts.
+set -euo pipefail
+
+tool=${0##*/}
+bin=$HOME/.local/bin
+mkdir -p "$bin"
+
+say() { printf 'airlock: %s\n' "$*" >&2; }
+
+arch=$(dpkg --print-architecture) # amd64 / arm64, the names Go uses
+case $arch in
+amd64) triple=x86_64-unknown-linux-gnu ;;
+arm64) triple=aarch64-unknown-linux-gnu ;;
+*) say "unsupported architecture $arch" && exit 1 ;;
+esac
+
+# install_go: latest stable release from go.dev, checked against the published sha256.
+install_go() {
+	local meta file sum tmp
+	meta=$(curl -fsSL 'https://go.dev/dl/?mode=json')
+	read -r file sum < <(node -e '
+		const f = JSON.parse(require("fs").readFileSync(0))[0].files
+			.find(f => f.os === "linux" && f.arch === process.argv[1] && f.kind === "archive");
+		console.log(f.filename, f.sha256)' "$arch" <<<"$meta")
+	say "installing ${file%.linux-*} into ~/.local/go"
+	tmp=$(mktemp -d)
+	trap 'rm -rf "$tmp"' RETURN
+	# go.dev redirects to dl.google.com (default allowlist, D13).
+	curl -fsSL -o "$tmp/go.tgz" "https://go.dev/dl/$file" ||
+		{ say "download failed: is dl.google.com allowed (al run --allow dl.google.com)?" && return 1; }
+	echo "$sum  $tmp/go.tgz" | sha256sum -c --quiet
+	rm -rf "$HOME/.local/go"
+	tar -C "$HOME/.local" -xzf "$tmp/go.tgz"
+	ln -sf ../go/bin/go ../go/bin/gofmt "$bin/"
+}
+
+# install_uv: latest uv release from GitHub, checked against the .sha256 file next to it.
+# Subshell, so the cd does not change the directory the tool later runs in.
+install_uv() (
+	name=uv-$triple
+	say "installing uv into ~/.local/bin"
+	tmp=$(mktemp -d)
+	trap 'rm -rf "$tmp"' EXIT
+	cd "$tmp"
+	curl -fsSLO "https://github.com/astral-sh/uv/releases/latest/download/$name.tar.gz"
+	curl -fsSLO "https://github.com/astral-sh/uv/releases/latest/download/$name.tar.gz.sha256"
+	sha256sum -c --quiet "$name.tar.gz.sha256"
+	tar -xzf "$name.tar.gz"
+	install -m 0755 "$name/uv" "$name/uvx" "$bin/"
+)
+
+need() { [[ -x $bin/$1 ]] || "install_$1"; }
+
+# Concurrent first calls (e.g. parallel hooks) wait for one install instead of racing.
+exec 9>"$bin/.airlock-install.lock"
+flock 9
+
+case $tool in
+go | gofmt) need go ;;
+uv | uvx) need uv ;;
+python | python3)
+	need uv
+	say "installing Python via uv"
+	"$bin/uv" python install --default --preview-features python-install-default
+	;;
+golangci-lint)
+	say "installing golangci-lint into ~/.local/bin"
+	# The official installer verifies the release checksum itself.
+	curl -fsSL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$bin" latest
+	;;
+govulncheck)
+	need go
+	say "installing govulncheck into ~/go/bin"
+	"$bin/go" install golang.org/x/vuln/cmd/govulncheck@latest
+	;;
+*) say "no installer for $tool" && exit 127 ;;
+esac
+
+flock -u 9
+for dir in "$bin" "$HOME/go/bin"; do
+	[[ -x $dir/$tool ]] && exec "$dir/$tool" "$@"
+done
+say "$tool is still missing after the install"
+exit 127

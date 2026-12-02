@@ -58,8 +58,10 @@ func (w *Workspace) buildAgent(ctx context.Context, fresh bool) error {
 	if err := copyAsset("Dockerfile.agent", filepath.Join(dir, "Dockerfile")); err != nil {
 		return err
 	}
-	if err := copyAsset("entrypoint.sh", filepath.Join(dir, "entrypoint.sh")); err != nil {
-		return err
+	for _, name := range []string{"entrypoint.sh", "airlock-install"} {
+		if err := copyAsset(name, filepath.Join(dir, name)); err != nil {
+			return err
+		}
 	}
 	args := []string{"build", "-t", baseImage,
 		"--build-arg", "AIRLOCK_UID=" + strconv.Itoa(w.p.UID),

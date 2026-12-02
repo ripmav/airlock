@@ -10,6 +10,7 @@ import (
 var DefaultAllow = []string{
 	"api.anthropic.com",
 	"go.dev",
+	"dl.google.com", // go.dev/dl redirects Go downloads here
 	"proxy.golang.org",
 	"sum.golang.org",
 	"registry.npmjs.org",
