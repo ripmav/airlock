@@ -82,7 +82,8 @@ Nach jeder Session zeigt `al`, welche Domains der Proxy blockiert hat, mit passe
 | Pfad im Container                                                                                            | Quelle                          | Modus      |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------- | ---------- |
 | aktuelles Working Dir (gleicher Pfad)                                                                        | Host                            | read-write |
-| `~/.claude/settings.json`, `CLAUDE.md`, `AGENTS.md`, `rules/`, `skills/`, `agents/`, `commands/`, `plugins/` | Host (falls vorhanden)          | read-only  |
+| `CLAUDE.md`, `AGENTS.md`, `rules/`, `skills/`, `agents/`, `commands/`, `plugins/` aus `~/.claude`            | Host (falls vorhanden)          | read-only  |
+| `~/.claude/settings.json`                                                                                    | Kopie pro Container (s. u.)     | read-write |
 | `~/.gitconfig`                                                                                               | Host (falls vorhanden)          | read-only  |
 | `--mount`-Ordner (gleicher Pfad)                                                                             | Host                            | ro / rw    |
 | restliches `~` inkl. `~/.claude`-Sessions                                                                    | Volume `airlock-home-<projekt>` | read-write |
@@ -91,6 +92,12 @@ Der Home-Pfad im Container ist derselbe wie auf dem Host, damit absolute Pfade a
 stimmen. Sessions, History und Memory überleben im Projekt-Volume, `claude --resume` funktioniert
 also über Neustarts hinweg. Der Container sieht keine Push-Credentials: Er kann committen, gepusht
 wird vom Host.
+
+`~/.claude/settings.json` bekommt jeder Container als eigene, schreibbare Kopie (unter
+`~/.local/state/airlock/<container>.settings.json`). Temporäre Änderungen wie `/effort` oder `/model`
+landen dort, nie auf dem Host, und die Kopie wird mit dem Container gelöscht: beim Wegwerf-Container
+am Session-Ende, beim langlebigen mit `al rm`. Ist auf dem Host keine `settings.json` vorhanden,
+startet die Kopie als `{}`.
 
 Härtung: keine Capabilities, `no-new-privileges`, Speicher- und Prozess-Limits, läuft mit deiner
 UID (Podman: `--userns keep-id`), kein Docker-Socket. Das Root-Dateisystem ist beschreibbar, aber

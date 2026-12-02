@@ -16,7 +16,7 @@ Datenabfluss durch Prompt-Injection.
 | D3  | Runtime           | Docker + Podman; automatisch: docker, sonst podman; übersteuerbar per `--runtime`, `AIRLOCK_RUNTIME` oder config.json                                                                  |
 | D4  | `~/.claude`       | nur Config-Teile ro mounten, Rest container-lokal                                                                                                                                      |
 | D5  | Auth              | `claude setup-token` auf dem Host → `CLAUDE_CODE_OAUTH_TOKEN` per Env; Token unter Linux aus `pass` (`airlock/claude-token`), sonst Token-Datei 0600 unter `~/.config/airlock/`        |
-| D6  | ro-Mounts         | settings.json, CLAUDE.md, AGENTS.md, rules/, skills/, agents/, commands/, plugins/                                                                                                     |
+| D6  | ro-Mounts         | CLAUDE.md, AGENTS.md, rules/, skills/, agents/, commands/, plugins/; settings.json als schreibbare Kopie pro Container (StateDir), wird mit dem Container gelöscht                    |
 | D7  | Persistenz        | Named Volume pro Projekt (aus Workdir-Pfad abgeleitet) als container-lokales `~/.claude` + eigenes `~/.claude.json`                                                                    |
 | D8  | Netzwerk          | internes Netz ohne Default-Route; einziger Ausgang ist ein Egress-Proxy-Sidecar mit Domain-Allowlist                                                                                   |
 | D9  | Permission-Mode   | Start im Planungsmodus (`--permission-mode plan`), per config.json `permission_mode` oder `al run -- --permission-mode …` änderbar; kein bypass                                        |
@@ -59,6 +59,6 @@ Festgelegt bei der Umsetzung, ohne eigene Frage im Grilling:
 ## Verifikation
 
 - Unit-Tests: Allowlist, Domain-Parser (inkl. Fuzz), Proxy-Tunnel und -Ablehnungen, Deny-Log, Mount-Validierung (inkl. Fuzz und Symlink-Ausbruch), Config, Token-Rechte, Container-Argumente (Golden-Files je Runtime), Drift-, TTY- und Session-Entscheidungen.
-- Integrationstest `go test -tags integration ./cmd/al/` gegen Docker: keine Capabilities, `NoNewPrivs`, kein externes DNS, keine direkte Route, Proxy blockt fremde Hosts und Klartext-HTTP, kein Docker-Socket, Workdir-Dateien gehören der Host-UID, Host-`settings.json` ist read-only, Deny-Log wird geschrieben.
+- Integrationstest `go test -tags integration ./cmd/al/` gegen Docker: keine Capabilities, `NoNewPrivs`, kein externes DNS, keine direkte Route, Proxy blockt fremde Hosts und Klartext-HTTP, kein Docker-Socket, Workdir-Dateien gehören der Host-UID, `settings.json` im Container schreibbar, Host-Datei unverändert, Kopie nach `al rm` gelöscht, Deny-Log wird geschrieben.
 - Manuell geprüft (2026-12-01, Docker 29.9.3): Claude im Container erreicht `api.anthropic.com` über den Proxy (401 mit Dummy-Token), erlaubter `CONNECT` liefert `200`, `stop`/Neustart/`rm` und Drift ohne TTY verhalten sich wie spezifiziert.
 - Nicht automatisiert geprüft: Podman-Pfad (auf dem Entwicklungsrechner kollidieren die Podman-Subnetz-Pools mit dem WLAN-Netz `10.0.0.0/8`) und die interaktiven Prompts im echten Terminal.
