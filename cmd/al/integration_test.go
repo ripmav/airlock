@@ -5,6 +5,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,10 +92,21 @@ func TestIsolation(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	logPath := filepath.Join(home, ".local", "state", "airlock", strings.TrimPrefix(agent, "airlock-")+".log")
 	t.Cleanup(func() { _ = os.Remove(logPath) })
-	if _, err := os.Stat(filepath.Join(home, ".claude", "settings.json")); err == nil {
-		if out, err := sh("touch ~/.claude/settings.json"); err == nil || !strings.Contains(out, "Read-only") {
-			t.Errorf("host settings.json is writable: %v %q", err, out)
-		}
+	// settings.json is a writable per-container copy: writes stay away from the host and vanish with `al rm`.
+	hostSettings := filepath.Join(home, ".claude", "settings.json")
+	before, beforeErr := os.ReadFile(hostSettings)
+	if out, err := sh(`echo '{"effortLevel":"low"}' > ~/.claude/settings.json`); err != nil {
+		t.Errorf("settings.json not writable in container: %v %q", err, out)
+	}
+	if after, err := os.ReadFile(hostSettings); (err == nil) != (beforeErr == nil) || string(after) != string(before) {
+		t.Errorf("host settings.json changed by the container")
+	}
+	settingsCopy := filepath.Join(home, ".local", "state", "airlock", agent+".settings.json")
+	if out, err := al("rm"); err != nil {
+		t.Fatalf("rm: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(settingsCopy); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("settings copy %s survives al rm: %v", settingsCopy, err)
 	}
 	if logOut, err := os.ReadFile(logPath); err != nil || !strings.Contains(string(logOut), `"host":"example.com"`) {
 		t.Errorf("deny log missing example.com: %v", err)

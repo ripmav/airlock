@@ -308,6 +308,42 @@ func TestProjectKey(t *testing.T) {
 	}
 }
 
+func TestSettingsCopy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "docker", false)
+	hostSettings := filepath.Join(f.root, "home", ".claude", "settings.json")
+
+	if err := f.ws.Run(t.Context(), RunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(f.root, "state", "*.settings.json")); len(left) > 0 {
+		t.Errorf("settings copies left after ephemeral run: %v", left)
+	}
+
+	if err := f.ws.writeSettingsCopy("a"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(f.ws.settingsCopy("a")); err != nil || string(got) != "x" {
+		t.Errorf("copy = %q, %v, want host content %q", got, err, "x")
+	}
+	if err := f.ws.removeSet(t.Context(), set{agent: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f.ws.settingsCopy("a")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("copy after removeSet: %v, want not exist", err)
+	}
+
+	if err := os.Remove(hostSettings); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ws.writeSettingsCopy("b"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(f.ws.settingsCopy("b")); err != nil || string(got) != "{}" {
+		t.Errorf("copy without host settings = %q, %v, want {}", got, err)
+	}
+}
+
 func TestSummary(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "docker", false)
