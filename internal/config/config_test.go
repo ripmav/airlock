@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -13,7 +14,10 @@ func TestLoad(t *testing.T) {
 		wantErr       bool
 	}{
 		{name: "missing file gives defaults"},
-		{name: "full", content: `{"runtime":"podman","allow":["example.com"],"settings":{"disableAllHooks":true},"memory":"4g","pids":10,"token_file":"/x"}`},
+		{name: "full", content: `{"runtime":"podman","allow":["example.com"],"settings":{"disableAllHooks":true},"memory":"4g","pids":10,"token_file":"/x","permission_mode":"default"}`},
+		{name: "token pass", content: `{"token_pass":"x/y"}`},
+		{name: "token file and pass", content: `{"token_file":"/x","token_pass":"x/y"}`, wantErr: true},
+		{name: "bypass permissions", content: `{"permission_mode":"bypassPermissions"}`, wantErr: true},
 		{name: "unknown field", content: `{"alow":[]}`, wantErr: true},
 		{name: "bad runtime", content: `{"runtime":"lxc"}`, wantErr: true},
 		{name: "bad domain", content: `{"allow":["localhost"]}`, wantErr: true},
@@ -35,7 +39,7 @@ func TestLoad(t *testing.T) {
 			if err != nil {
 				return
 			}
-			if c.Memory == "" || c.Pids == 0 || c.TokenFile == "" {
+			if c.Memory == "" || c.Pids == 0 || c.PermissionMode == "" || (c.TokenFile == "") == (c.TokenPass == "") {
 				t.Fatalf("defaults not applied: %+v", c)
 			}
 		})
@@ -66,5 +70,28 @@ func TestReadToken(t *testing.T) {
 		if _, err := ReadToken(p); err == nil {
 			t.Errorf("ReadToken(%s) succeeded", name)
 		}
+	}
+}
+
+// TestReadPassToken runs a fake pass from PATH; t.Setenv rules out t.Parallel.
+func TestReadPassToken(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake pass is a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\n[ \"$*\" = 'show -- airlock/claude-token' ] || exit 1\nprintf 'tok \\nlogin: me\\n'\n"
+	if err := os.WriteFile(filepath.Join(bin, "pass"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if got, err := ReadPassToken(t.Context(), DefaultTokenPass); err != nil || got != "tok" {
+		t.Errorf("ReadPassToken(%s) = %q, %v, want %q", DefaultTokenPass, got, err, "tok")
+	}
+	if _, err := ReadPassToken(t.Context(), "other"); err == nil {
+		t.Error("ReadPassToken(other) succeeded for a failing pass")
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, err := ReadPassToken(t.Context(), DefaultTokenPass); err == nil {
+		t.Error("ReadPassToken without pass succeeded")
 	}
 }

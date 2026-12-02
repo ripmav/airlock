@@ -90,7 +90,7 @@ func newFixture(t *testing.T, runtime string, tty bool) *fixture {
 	}
 	ws, err := New(Params{
 		Runner: f.runner, Prompter: f.prompt, Stderr: f.stderr,
-		Config:  config.Config{Memory: "8g", Pids: 4096, TokenFile: filepath.Join(home, "token"), Settings: []byte(`{"disableAllHooks":true}`)},
+		Config:  config.Config{Memory: "8g", Pids: 4096, TokenFile: filepath.Join(home, "token"), PermissionMode: "plan", Settings: []byte(`{"disableAllHooks":true}`)},
 		WorkDir: filepath.Join(home, "proj"), Home: home, StateDir: filepath.Join(root, "state"),
 		Executable: filepath.Join(home, "al"), UID: 1000, GID: 1000,
 	})
@@ -272,6 +272,28 @@ func TestStateDrifts(t *testing.T) {
 		if got := s.drifts(tc.o); got != tc.want {
 			t.Errorf("%s: drifts = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestClaudeCmdPermissionMode(t *testing.T) {
+	t.Parallel()
+	ws := newFixture(t, "docker", true).ws
+	tests := []struct {
+		name  string
+		extra []string
+		want  string
+	}{
+		{name: "config default", extra: []string{"--resume"}, want: `claude --settings {"disableAllHooks":true} --permission-mode plan --resume`},
+		{name: "user flag wins", extra: []string{"--permission-mode", "default"}, want: `claude --settings {"disableAllHooks":true} --permission-mode default`},
+		{name: "user flag with equals wins", extra: []string{"--permission-mode=acceptEdits"}, want: `claude --settings {"disableAllHooks":true} --permission-mode=acceptEdits`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := strings.Join(ws.claudeCmd(tc.extra), " "); got != tc.want {
+				t.Errorf("claudeCmd(%q) = %q, want %q", tc.extra, got, tc.want)
+			}
+		})
 	}
 }
 

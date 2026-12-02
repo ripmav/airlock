@@ -34,6 +34,11 @@ func TestIsolation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cfg, "token"), []byte("dummy"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// token_file overrides the Linux default (pass), which the test machine may not have.
+	cfgJSON := []byte(`{"token_file":` + strconv.Quote(filepath.Join(cfg, "token")) + `}`)
+	if err := os.WriteFile(filepath.Join(cfg, "config.json"), cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	al := func(args ...string) (string, error) {
 		cmd := exec.Command(bin, append([]string{"--runtime", "docker", "--config", filepath.Join(cfg, "config.json")}, args...)...)

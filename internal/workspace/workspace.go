@@ -136,7 +136,7 @@ func sameSet(a, b []string) bool {
 // Run starts Claude Code: in a throwaway container by default, in the project's long-lived one
 // with --keep (D22, D25–D30).
 func (w *Workspace) Run(ctx context.Context, o RunOptions) error {
-	token, err := config.ReadToken(w.p.Config.TokenFile)
+	token, err := w.p.Config.Token(ctx)
 	if err != nil {
 		return err
 	}
@@ -289,6 +289,12 @@ func (w *Workspace) claudeCmd(extra []string) []string {
 	cmd := []string{"claude"}
 	if len(w.p.Config.Settings) > 0 {
 		cmd = append(cmd, "--settings", string(w.p.Config.Settings))
+	}
+	userMode := slices.ContainsFunc(extra, func(a string) bool {
+		return a == "--permission-mode" || strings.HasPrefix(a, "--permission-mode=")
+	})
+	if w.p.Config.PermissionMode != "" && !userMode {
+		cmd = append(cmd, "--permission-mode", w.p.Config.PermissionMode)
 	}
 	return append(cmd, extra...)
 }
