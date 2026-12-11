@@ -22,6 +22,10 @@ func TestLoad(t *testing.T) {
 		{name: "bad runtime", content: `{"runtime":"lxc"}`, wantErr: true},
 		{name: "bad domain", content: `{"allow":["localhost"]}`, wantErr: true},
 		{name: "settings not object", content: `{"settings":[1]}`, wantErr: true},
+		{name: "subnet pool", content: `{"subnet_pool":"172.16.0.0/12"}`},
+		{name: "subnet pool too small", content: `{"subnet_pool":"172.16.0.0/25"}`, wantErr: true},
+		{name: "subnet pool ipv6", content: `{"subnet_pool":"fd00::/48"}`, wantErr: true},
+		{name: "subnet pool garbage", content: `{"subnet_pool":"vpn"}`, wantErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
