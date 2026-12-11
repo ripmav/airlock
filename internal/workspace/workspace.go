@@ -63,6 +63,7 @@ type Params struct {
 	Executable string // the al binary, copied into the proxy image
 	UID, GID   int
 	Stderr     io.Writer
+	RouteFile  string // /proc/net/route on Linux; host routes a subnet_pool network must not shadow
 }
 
 // Workspace manages the containers of one project (working directory).
@@ -311,12 +312,17 @@ func (w *Workspace) startProxy(ctx context.Context, s set, explicitAllow []strin
 	if err := w.ensureEgressNetwork(ctx); err != nil {
 		return err
 	}
-	if _, err := w.p.Runner.Output(ctx, "network", "create", "--internal", "--label", "airlock.key="+w.key, s.network); err != nil {
+	subnet, err := w.subnetArgs(ctx)
+	if err != nil {
+		return err
+	}
+	create := slices.Concat([]string{"network", "create", "--internal", "--label", "airlock.key=" + w.key}, subnet, []string{s.network})
+	if _, err := w.p.Runner.Output(ctx, create...); err != nil {
 		return err
 	}
 	allow := slices.Concat(proxy.DefaultAllow, w.p.Config.Allow, explicitAllow)
 	slices.Sort(allow)
-	_, err := w.p.Runner.Output(ctx, w.proxyArgs(s, keep, image, logPath, slices.Compact(allow))...)
+	_, err = w.p.Runner.Output(ctx, w.proxyArgs(s, keep, image, logPath, slices.Compact(allow))...)
 	return err
 }
 
@@ -324,7 +330,11 @@ func (w *Workspace) ensureEgressNetwork(ctx context.Context) error {
 	if _, err := w.p.Runner.Output(ctx, "network", "inspect", egressNetwork); err == nil {
 		return nil
 	}
-	_, createErr := w.p.Runner.Output(ctx, "network", "create", egressNetwork)
+	subnet, err := w.subnetArgs(ctx)
+	if err != nil {
+		return err
+	}
+	_, createErr := w.p.Runner.Output(ctx, slices.Concat([]string{"network", "create"}, subnet, []string{egressNetwork})...)
 	if _, err := w.p.Runner.Output(ctx, "network", "inspect", egressNetwork); err != nil { // a parallel al may have won the race
 		return errors.Join(createErr, err)
 	}

@@ -149,20 +149,22 @@ Optional, unter `~/.config/airlock/config.json` (oder `$XDG_CONFIG_HOME/airlock/
   "memory": "8g",
   "pids": 4096,
   "token_pass": "airlock/claude-token",
-  "permission_mode": "plan"
+  "permission_mode": "plan",
+  "subnet_pool": "172.16.0.0/12"
 }
 ```
 
-| Feld              | Bedeutung                                                                       | Default                                    |
-| ----------------- | ------------------------------------------------------------------------------- | ------------------------------------------ |
-| `runtime`         | `docker` oder `podman`                                                          | docker, sonst podman                       |
-| `allow`           | zusätzliche Domains für alle Projekte                                           | keine                                      |
-| `settings`        | Claude-Code-Settings, die im Container zusätzlich gelten (`claude --settings`)  | keine                                      |
-| `memory`          | Speicherlimit des Agent-Containers                                              | `8g`                                       |
-| `pids`            | Prozess-/Thread-Limit des Agent-Containers                                      | `4096`                                     |
-| `token_pass`      | `pass`-Eintrag mit dem Token aus `claude setup-token` (erste Zeile)             | Linux: `airlock/claude-token`              |
-| `token_file`      | Datei mit dem Token (Modus 0600), nicht empfohlen; schließt `token_pass` aus    | außerhalb Linux: `~/.config/airlock/token` |
-| `permission_mode` | Start-Modus von Claude, z. B. `default`; `bypassPermissions` ist verboten       | `plan`                                     |
+| Feld              | Bedeutung                                                                                                          | Default                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| `runtime`         | `docker` oder `podman`                                                                                             | docker, sonst podman                       |
+| `allow`           | zusätzliche Domains für alle Projekte                                                                              | keine                                      |
+| `settings`        | Claude-Code-Settings, die im Container zusätzlich gelten (`claude --settings`)                                     | keine                                      |
+| `memory`          | Speicherlimit des Agent-Containers                                                                                 | `8g`                                       |
+| `pids`            | Prozess-/Thread-Limit des Agent-Containers                                                                         | `4096`                                     |
+| `token_pass`      | `pass`-Eintrag mit dem Token aus `claude setup-token` (erste Zeile)                                                | Linux: `airlock/claude-token`              |
+| `token_file`      | Datei mit dem Token (Modus 0600), nicht empfohlen; schließt `token_pass` aus                                       | außerhalb Linux: `~/.config/airlock/token` |
+| `permission_mode` | Start-Modus von Claude, z. B. `default`; `bypassPermissions` ist verboten                                          | `plan`                                     |
+| `subnet_pool`     | IPv4-Bereich (/24 oder größer), aus dem `al` je Netz ein freies /24 nimmt; siehe [Fehlerbehebung](#fehlerbehebung) | Pools der Runtime                          |
 
 Es gibt bewusst keine Config-Datei im Projekt: Ein fremdes Repo soll sich weder Mounts noch
 Domains wünschen können.
@@ -208,6 +210,16 @@ oder geändertes Dockerfile erst nach deiner Bestätigung im Terminal.
 - **Podman: `could not find free subnet from subnet pools`:** Die Subnetz-Pools aus
   `~/.config/containers/containers.conf` überlappen mit einem Netz deines Rechners (z. B. WLAN
   `10.0.0.0/8`). Dort einen freien Bereich eintragen.
+- **Interne Adressen über VPN nicht mehr erreichbar, seit `al` läuft:** Ein Netz von `al` hat ein
+  Subnetz bekommen, das eine VPN-Route verdeckt (z. B. `192.168.0.0/20` vor `192.168.3.6` über
+  `tun0`). Prüfen mit `ip route get <ip>`: Steht dort ein `br-…`, ist es ein Container-Netz.
+  Abhilfe: verwaiste Netze mit `docker network prune` entfernen und dann eine der beiden Lösungen:
+  - für alle Container: in `/etc/docker/daemon.json`
+    `{"default-address-pools": [{"base": "172.16.0.0/12", "size": 24}]}` setzen und Docker neu
+    starten;
+  - nur für `al`: `subnet_pool` in der config.json setzen, z. B. `"172.16.0.0/12"`. `al` nimmt dann
+    das erste /24, das weder ein Container-Netz noch eine Route des Rechners belegt (unter Linux aus
+    `/proc/net/route`, ohne die Default-Route). Das VPN muss dafür beim Start von `al` verbunden sein.
 - **`docker build` hängt bei `apt-get update`:** Containern im Default-Bridge-Netz fehlt der
   Internetzugang, oft wegen eines VPN-Clients. Ohne VPN bauen oder das Image einmalig mit
   `--network host` bauen.

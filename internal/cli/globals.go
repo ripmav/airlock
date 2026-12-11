@@ -50,7 +50,7 @@ func (g *Globals) workspace(withWorkDir bool) (*workspace.Workspace, error) {
 	}
 	p := workspace.Params{
 		Runner: runner, Config: cfg, Home: home, StateDir: stateDir, Executable: exe,
-		UID: os.Getuid(), GID: os.Getgid(), Stderr: os.Stderr,
+		UID: os.Getuid(), GID: os.Getgid(), Stderr: os.Stderr, RouteFile: "/proc/net/route",
 		Prompter: &ttyPrompter{in: bufio.NewReader(os.Stdin), out: os.Stderr, tty: isTTY(os.Stdin) && isTTY(os.Stdout)},
 	}
 	if withWorkDir {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,6 +39,9 @@ type Config struct {
 	TokenPass string `json:"token_pass,omitzero"`
 	// PermissionMode is passed as `claude --permission-mode` (default "plan").
 	PermissionMode string `json:"permission_mode,omitzero"`
+	// SubnetPool is an IPv4 range (e.g. "172.16.0.0/12") from which al takes a free /24 for each
+	// network it creates; empty leaves the choice to the container runtime.
+	SubnetPool string `json:"subnet_pool,omitzero"`
 }
 
 // DefaultTokenPass is the pass entry used on Linux when neither token_file nor token_pass is set.
@@ -77,6 +81,12 @@ func Load(path string) (Config, error) {
 	}
 	if c.PermissionMode == "bypassPermissions" { // D9: no bypass
 		return c, fmt.Errorf("%s: permission_mode bypassPermissions is not allowed", path)
+	}
+	if c.SubnetPool != "" {
+		pool, err := netip.ParsePrefix(c.SubnetPool)
+		if err != nil || !pool.Addr().Is4() || pool.Bits() > 24 {
+			return c, fmt.Errorf("%s: subnet_pool must be an IPv4 range of /24 or larger, e.g. \"172.16.0.0/12\", got %q", path, c.SubnetPool)
+		}
 	}
 	switch {
 	case c.TokenFile != "" && c.TokenPass != "":
