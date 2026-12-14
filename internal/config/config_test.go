@@ -25,6 +25,10 @@ func TestLoad(t *testing.T) {
 		{name: "subnet pool", content: `{"subnet_pool":"172.16.0.0/12"}`},
 		{name: "subnet pool too small", content: `{"subnet_pool":"172.16.0.0/25"}`, wantErr: true},
 		{name: "subnet pool ipv6", content: `{"subnet_pool":"fd00::/48"}`, wantErr: true},
+		{name: "env", content: `{"env":["GITHUB_TOKEN","_x1"]}`},
+		{name: "env invalid name", content: `{"env":["1FOO"]}`, wantErr: true},
+		{name: "env with value", content: `{"env":["FOO=bar"]}`, wantErr: true},
+		{name: "env reserved", content: `{"env":["HTTPS_PROXY"]}`, wantErr: true},
 		{name: "subnet pool garbage", content: `{"subnet_pool":"vpn"}`, wantErr: true},
 	}
 	for _, tc := range tests {

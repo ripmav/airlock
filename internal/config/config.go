@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"airlock/internal/proxy"
@@ -42,6 +43,25 @@ type Config struct {
 	// SubnetPool is an IPv4 range (e.g. "172.16.0.0/12") from which al takes a free /24 for each
 	// network it creates; empty leaves the choice to the container runtime.
 	SubnetPool string `json:"subnet_pool,omitzero"`
+	// Env names host environment variables passed to the agent container (value from the host;
+	// unset ones are skipped). Variables starting with AGENT_ are always passed.
+	Env []string `json:"env,omitzero"`
+}
+
+// reservedEnv are set by al itself; passing them from the host would bypass the proxy or the token handling.
+var reservedEnv = []string{"CLAUDE_CODE_OAUTH_TOKEN", "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "NO_PROXY", "no_proxy"}
+
+// ValidateEnvName reports an error if name is not a valid variable name or is reserved by al.
+func ValidateEnvName(name string) error {
+	if name == "" || strings.ContainsFunc(name, func(r rune) bool {
+		return r != '_' && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	}) || (name[0] >= '0' && name[0] <= '9') {
+		return fmt.Errorf("env: invalid variable name %q", name)
+	}
+	if slices.Contains(reservedEnv, name) {
+		return fmt.Errorf("env: %s is set by al and cannot be passed through", name)
+	}
+	return nil
 }
 
 // DefaultTokenPass is the pass entry used on Linux when neither token_file nor token_pass is set.
@@ -65,6 +85,11 @@ func Load(path string) (Config, error) {
 	for _, d := range c.Allow {
 		if _, err := proxy.ParseDomain(d); err != nil {
 			return c, fmt.Errorf("%s: allow: %w", path, err)
+		}
+	}
+	for _, n := range c.Env {
+		if err := ValidateEnvName(n); err != nil {
+			return c, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	if len(c.Settings) > 0 && c.Settings.Kind() != '{' {

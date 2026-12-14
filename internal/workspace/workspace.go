@@ -63,7 +63,8 @@ type Params struct {
 	Executable string // the al binary, copied into the proxy image
 	UID, GID   int
 	Stderr     io.Writer
-	RouteFile  string // /proc/net/route on Linux; host routes a subnet_pool network must not shadow
+	RouteFile  string   // /proc/net/route on Linux; host routes a subnet_pool network must not shadow
+	Environ    []string // host environment (os.Environ); source of AGENT_* and explicitly named variables
 }
 
 // Workspace manages the containers of one project (working directory).
@@ -112,6 +113,7 @@ type RunOptions struct {
 	Mounts     []mounts.Mount
 	Allow      []string
 	ClaudeArgs []string
+	Env        []string // host variables named with --env
 }
 
 // state is what al knows about an existing long-lived container.
@@ -290,8 +292,38 @@ func (w *Workspace) runKeep(ctx context.Context, st *state, o RunOptions, token,
 	if w.p.Prompter.Interactive() {
 		args = append(args, "-t")
 	}
-	args = append(args, "-e", "CLAUDE_CODE_OAUTH_TOKEN", "-w", w.p.WorkDir, s.agent)
+	args = append(args, "-e", "CLAUDE_CODE_OAUTH_TOKEN")
+	args = append(append(args, w.envArgs(o)...), "-w", w.p.WorkDir, s.agent)
 	return w.p.Runner.Run(ctx, []string{"CLAUDE_CODE_OAUTH_TOKEN=" + token}, append(args, w.claudeCmd(o.ClaudeArgs)...)...)
+}
+
+// envArgs passes every host AGENT_* variable plus the ones named in config.json and --env, as `-e NAME`
+// so the values stay off the command line. Named variables missing on the host are reported and skipped.
+func (w *Workspace) envArgs(o RunOptions) []string {
+	set := map[string]bool{}
+	for _, kv := range w.p.Environ {
+		k, _, _ := strings.Cut(kv, "=")
+		set[k] = true
+	}
+	var names []string
+	for k := range set {
+		if strings.HasPrefix(k, "AGENT_") {
+			names = append(names, k)
+		}
+	}
+	for _, k := range slices.Concat(w.p.Config.Env, o.Env) {
+		if set[k] {
+			names = append(names, k)
+		} else {
+			w.say("al: info: Variable %s ist nicht gesetzt und wird nicht übergeben\n", k)
+		}
+	}
+	slices.Sort(names)
+	var args []string
+	for _, k := range slices.Compact(names) {
+		args = append(args, "-e", k)
+	}
+	return args
 }
 
 func (w *Workspace) claudeCmd(extra []string) []string {
@@ -396,6 +428,7 @@ func (w *Workspace) agentArgs(s set, o RunOptions, keep bool, image string, cmd 
 			args = append(args, "-t")
 		}
 		args = append(args, "-e", "CLAUDE_CODE_OAUTH_TOKEN") // value comes from al's environment, not the command line
+		args = append(args, w.envArgs(o)...)                 // per session, so a long-lived container gets them on exec
 	}
 	args = append(args,
 		"--label", "airlock.key="+w.key, "--label", "airlock.role=agent", "--label", "airlock.keep="+strconv.FormatBool(keep),

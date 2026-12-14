@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 
+	"airlock/internal/config"
 	"airlock/internal/mounts"
 	"airlock/internal/proxy"
 	"airlock/internal/workspace"
@@ -14,6 +15,7 @@ type RunCmd struct {
 	Keep  bool     `help:"Langlebigen Container für dieses Projekt nutzen oder anlegen."`
 	Mount []string `short:"m" placeholder:"PATH[:rw]" help:"Zusätzlichen Host-Ordner einhängen (Default read-only)."`
 	Allow []string `placeholder:"DOMAIN" help:"Domain zusätzlich erlauben (z. B. example.com oder *.example.com)."`
+	Env   []string `short:"e" placeholder:"NAME" help:"Host-Variable an den Container durchreichen (AGENT_* immer)."`
 	Args  []string `arg:"" optional:"" help:"Argumente für claude (nach --)."`
 }
 
@@ -38,6 +40,12 @@ func (c *RunCmd) Run(ctx context.Context, g *Globals) error {
 		}
 		o.Allow = append(o.Allow, d)
 	}
+	for _, n := range c.Env {
+		if err := config.ValidateEnvName(n); err != nil {
+			return err
+		}
+	}
+	o.Env = c.Env
 	ws, err := g.workspace(true)
 	if err != nil {
 		return err
