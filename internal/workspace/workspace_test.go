@@ -90,7 +90,8 @@ func newFixture(t *testing.T, runtime string, tty bool) *fixture {
 	}
 	ws, err := New(Params{
 		Runner: f.runner, Prompter: f.prompt, Stderr: f.stderr,
-		Config:  config.Config{Memory: "8g", Pids: 4096, TokenFile: filepath.Join(home, "token"), PermissionMode: "plan", Settings: []byte(`{"disableAllHooks":true}`)},
+		Config:  config.Config{Memory: "8g", Pids: 4096, TokenFile: filepath.Join(home, "token"), PermissionMode: "plan", Settings: []byte(`{"disableAllHooks":true}`), Env: []string{"BAR"}},
+		Environ: []string{"AGENT_FOO=1", "BAR=2", "OTHER=3"},
 		WorkDir: filepath.Join(home, "proj"), Home: home, StateDir: filepath.Join(root, "state"),
 		Executable: filepath.Join(home, "al"), UID: 1000, GID: 1000,
 	})
@@ -168,6 +169,18 @@ func TestRunGolden(t *testing.T) {
 			}
 			golden(t, tc.name, f.transcript())
 		})
+	}
+}
+
+func TestEnvArgs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "docker", false)
+	got := f.ws.envArgs(RunOptions{Env: []string{"OTHER", "BAR", "MISSING"}})
+	if want := []string{"-e", "AGENT_FOO", "-e", "BAR", "-e", "OTHER"}; !slices.Equal(got, want) {
+		t.Errorf("envArgs = %q, want %q", got, want)
+	}
+	if want := "al: info: Variable MISSING ist nicht gesetzt und wird nicht übergeben\n"; f.stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", f.stderr.String(), want)
 	}
 }
 

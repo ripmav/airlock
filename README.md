@@ -57,6 +57,7 @@ neueste Claude-Code-Version.
 | `al run --keep`              | Langlebigen Container für dieses Projekt nutzen oder anlegen; mehrere Sessions parallel |
 | `al run -m ~/data`           | Zusätzlichen Ordner read-only einhängen (`-m ~/data:rw` für read-write)                 |
 | `al run --allow example.com` | Domain zusätzlich erlauben (`*.example.com` für alle Subdomains)                        |
+| `al run -e GITHUB_TOKEN`     | Host-Variable an den Container durchreichen (`--env`, mehrfach möglich)                 |
 | `al run -- --resume`         | Argumente nach `--` gehen an `claude`                                                   |
 | `al ls`                      | Alle airlock-Container auflisten                                                        |
 | `al stop`                    | Langlebigen Container dieses Projekts anhalten                                          |
@@ -98,6 +99,15 @@ wird vom Host.
 landen dort, nie auf dem Host, und die Kopie wird mit dem Container gelöscht: beim Wegwerf-Container
 am Session-Ende, beim langlebigen mit `al rm`. Ist auf dem Host keine `settings.json` vorhanden,
 startet die Kopie als `{}`.
+
+Umgebungsvariablen: Alle Host-Variablen mit Prefix `AGENT_` (z. B. `AGENT_GITHUB_TOKEN`) gibt `al`
+unter gleichem Namen an den Container weiter. Weitere nennst du per `env` in der config.json oder
+`al run -e NAME`; ist eine davon auf dem Host nicht gesetzt, meldet `al` das als Info und startet
+trotzdem. Übergeben wird nur der Name (`-e NAME`), der Wert taucht nicht in der Prozessliste auf.
+Beim langlebigen Container gelten die Variablen pro Session (`exec`), Änderungen brauchen kein
+Neuerstellen. `CLAUDE_CODE_OAUTH_TOKEN` und die Proxy-Variablen setzt `al` selbst, sie lassen sich
+nicht durchreichen. Jede durchgereichte Variable kann der Agent lesen und über erlaubte Domains
+abfließen lassen: nur reichen, was er wirklich braucht.
 
 Härtung: keine Capabilities, `no-new-privileges`, Speicher- und Prozess-Limits, läuft mit deiner
 UID (Podman: `--userns keep-id`), kein Docker-Socket. Das Root-Dateisystem ist beschreibbar, aber
@@ -150,7 +160,8 @@ Optional, unter `~/.config/airlock/config.json` (oder `$XDG_CONFIG_HOME/airlock/
   "pids": 4096,
   "token_pass": "airlock/claude-token",
   "permission_mode": "plan",
-  "subnet_pool": "172.16.0.0/12"
+  "subnet_pool": "172.16.0.0/12",
+  "env": ["GITHUB_TOKEN"]
 }
 ```
 
@@ -165,6 +176,7 @@ Optional, unter `~/.config/airlock/config.json` (oder `$XDG_CONFIG_HOME/airlock/
 | `token_file`      | Datei mit dem Token (Modus 0600), nicht empfohlen; schließt `token_pass` aus                                       | außerhalb Linux: `~/.config/airlock/token` |
 | `permission_mode` | Start-Modus von Claude, z. B. `default`; `bypassPermissions` ist verboten                                          | `plan`                                     |
 | `subnet_pool`     | IPv4-Bereich (/24 oder größer), aus dem `al` je Netz ein freies /24 nimmt; siehe [Fehlerbehebung](#fehlerbehebung) | Pools der Runtime                          |
+| `env`             | Namen von Host-Variablen für den Container, zusätzlich zu allen `AGENT_*`; fehlende werden nur gemeldet            | keine                                      |
 
 Es gibt bewusst keine Config-Datei im Projekt: Ein fremdes Repo soll sich weder Mounts noch
 Domains wünschen können.

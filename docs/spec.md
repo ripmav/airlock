@@ -41,6 +41,7 @@ Datenabfluss durch Prompt-Injection.
 | D28 | Parallelität      | mehrere Sessions per exec erlaubt; Denial-Zusammenfassung pro Session ab Startzeit                                                                                                                                     |
 | D29 | Neu erstellen     | bei aktiven Sessions: Warnung „N Sessions werden beendet“ + erneute Bestätigung                                                                                                                                        |
 | D30 | Drift-Definition  | nur explizit übergebene Flags, die vom Container abweichen; nacktes `al run` nutzt den Container wie er ist                                                                                                            |
+| D31 | Env-Variablen     | Host-`AGENT_*` immer, weitere per config.json `env` / `al run --env NAME`; nur `-e NAME` (Wert aus al's Env), fehlende → Info; Token-/Proxy-Variablen gesperrt; pro Session                                            |
 
 ## Umsetzungsdetails
 
