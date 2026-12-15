@@ -19,8 +19,9 @@ arm64) triple=aarch64-unknown-linux-gnu ;;
 esac
 
 # install_go: latest stable release from go.dev, checked against the published sha256.
-install_go() {
-	local meta file sum tmp
+# Subshell with an EXIT trap: a RETURN trap is not function-local and would fire again when
+# the caller (need) returns, with $tmp out of scope (set -u: "tmp: unbound variable").
+install_go() (
 	meta=$(curl -fsSL 'https://go.dev/dl/?mode=json')
 	read -r file sum < <(node -e '
 		const f = JSON.parse(require("fs").readFileSync(0))[0].files
@@ -28,7 +29,7 @@ install_go() {
 		console.log(f.filename, f.sha256)' "$arch" <<<"$meta")
 	say "installing ${file%.linux-*} into ~/.local/go"
 	tmp=$(mktemp -d)
-	trap 'rm -rf "$tmp"' RETURN
+	trap 'rm -rf "$tmp"' EXIT
 	# go.dev redirects to dl.google.com (default allowlist, D13).
 	curl -fsSL -o "$tmp/go.tgz" "https://go.dev/dl/$file" ||
 		{ say "download failed: is dl.google.com allowed (al run --allow dl.google.com)?" && return 1; }
@@ -36,7 +37,7 @@ install_go() {
 	rm -rf "$HOME/.local/go"
 	tar -C "$HOME/.local" -xzf "$tmp/go.tgz"
 	ln -sf ../go/bin/go ../go/bin/gofmt "$bin/"
-}
+)
 
 # install_uv: latest uv release from GitHub, checked against the .sha256 file next to it.
 # Subshell, so the cd does not change the directory the tool later runs in.
